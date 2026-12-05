@@ -7737,6 +7737,191 @@ console.log(connectedAccount?.status === ConnectorStatus.ACTIVE);
 </dl>
 </details>
 
+<details><summary><code>client.actions.<a href="https://github.com/scalekit-inc/scalekit-sdk-node/blob/main/src/actions.ts">searchConnectedAccounts</a>(params) -> Promise&lt;SearchConnectedAccountsResponse&gt;</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+Searches the environment's connected accounts by text, newest first. `query` matches, ignoring case, anywhere in the account's identifier, its provider, its connection name or the provider's display name; a whole connected account ID (`ca_...`) matches only that account. Results (`ConnectedAccountForList`) never include credentials. A search that matches nothing returns an empty `connectedAccounts` list with `totalSize` 0.
+
+The same method is available as `client.connectedAccounts.searchConnectedAccounts(params)`. A missing or empty `query` throws `ScalekitValidationError` before any request; a `query` shorter than 3 or longer than 200 characters, a `pageSize` over 30 or an unknown `pageToken` throws `ScalekitBadRequestException`.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```typescript
+const { connectedAccounts, nextPageToken } =
+  await scalekitClient.actions.searchConnectedAccounts({
+    query: 'jane@acme.com',
+    pageSize: 20,
+  });
+for (const account of connectedAccounts) {
+  console.log(account.id, account.connector, account.identifier, account.status);
+}
+if (nextPageToken) {
+  const next = await scalekitClient.actions.searchConnectedAccounts({
+    query: 'jane@acme.com',
+    pageSize: 20,
+    pageToken: nextPageToken,
+  });
+}
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**params.query:** `string` - Text to search for, 3 to 200 characters. Sent as given (not trimmed).
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.pageSize?:** `number` - Results per page, at most 30. Defaults to 10.
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.pageToken?:** `string` - `nextPageToken` or `prevPageToken` from a previous response with the same `query`
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.connectionId?:** `string` - Only return accounts of this connection (`conn_...`)
+
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
+<details><summary><code>client.actions.<a href="https://github.com/scalekit-inc/scalekit-sdk-node/blob/main/src/actions.ts">getConnectedAccountDetails</a>(params) -> Promise&lt;GetConnectedAccountByIdentifierResponse&gt;</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+Gets a connected account without its credentials: the returned `connectedAccount` never has `authorizationDetails` (no tokens or secrets), while `status`, `apiConfig` and the other fields are included. It takes the same parameters as `actions.getConnectedAccount` and follows the server's lookup rules (so `connectionName` with `organizationId` and no `identifier` is also accepted), and needs only read access to connected accounts. Use it to show or check an account where the credentials are not needed.
+
+The account is found by `connectedAccountId` when given; otherwise `connectionName` is required together with `identifier`, or with `organizationId` (optionally plus `userId`). Other combinations throw `ScalekitValidationError` before any request. An unknown connection or account throws `ScalekitNotFoundException`. For an `ACTIVE` account the server refreshes an expired access token and updates `lastUsedAt`, as `getConnectedAccount` does.
+
+The same lookup is available as `client.connectedAccounts.getConnectedAccountDetailsByIdentifier({ connector, identifier, organizationId?, userId?, connectedAccountId? })`, which leaves all checks to the server.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```typescript
+import { ConnectorStatus } from '@scalekit-sdk/node';
+
+const { connectedAccount } = await scalekitClient.actions.getConnectedAccountDetails({
+  connectionName: 'gmail',
+  identifier: 'user_123',
+});
+if (connectedAccount?.status !== ConnectorStatus.ACTIVE) {
+  // send the user a new link from actions.getAuthorizationLink
+}
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**params.connectionName?:** `string` - Connection name. Required unless `connectedAccountId` is given.
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.identifier?:** `string` - Your application's identifier for the end user
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.connectedAccountId?:** `string` - Connected account ID (`ca_...`); when given, the other fields are ignored
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.organizationId?:** `string` - Organization the account belongs to; used with `connectionName` when `identifier` is not given
+
+</dd>
+</dl>
+<dl>
+<dd>
+
+**params.userId?:** `string` - Scalekit user the account belongs to; only together with `organizationId`
+
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
 <details><summary><code>client.actions.<a href="https://github.com/scalekit-inc/scalekit-sdk-node/blob/main/src/actions.ts">uploadResumable</a>(params, options?) -> Promise&lt;Record&lt;string, unknown&gt;&gt;</code></summary>
 <dl>
 <dd>

@@ -53,6 +53,15 @@ export {
   ConnectorStatus,
   ConnectorType,
 } from './pkg/grpc/scalekit/v1/connected_accounts/connected_accounts_pb';
+// Generated types returned by `connectedAccounts.searchConnectedAccounts`,
+// `actions.searchConnectedAccounts`, `connectedAccounts.getConnectedAccountDetailsByIdentifier`
+// and `actions.getConnectedAccountDetails`, so callers can name them.
+export type {
+  ConnectedAccount,
+  ConnectedAccountForList,
+  GetConnectedAccountByIdentifierResponse,
+  SearchConnectedAccountsResponse,
+} from './pkg/grpc/scalekit/v1/connected_accounts/connected_accounts_pb';
 
 // Generated enums/types surfaced by the environment-scoped connection methods
 // (`connection.createEnvironmentConnection` and friends). `type`, `provider` and

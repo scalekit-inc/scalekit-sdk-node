@@ -1,0 +1,18 @@
+kind: added
+body: |
+  `scalekit.actions.searchConnectedAccounts({ query, pageSize?, pageToken?, connectionId? })` finds connected accounts whose identifier, provider or connection name contains `query` (case-insensitive), or whose ID is `query`; results never include credentials. The same search is on `scalekit.connectedAccounts.searchConnectedAccounts(params)`, and the `SearchConnectedAccountsResponse` type is exported from the package root. [Reference](https://github.com/scalekit-inc/scalekit-sdk-node/blob/v2.25.0/REFERENCE.md#actions)
+
+  ```ts
+  const { connectedAccounts } = await scalekit.actions.searchConnectedAccounts({
+    query: 'gmail',
+    connectionId: 'conn_123',
+  });
+  for (const account of connectedAccounts) {
+    console.log(account.id, account.identifier, account.status);
+  }
+  ```
+time: '2026-12-05T03:48:23.216257+00:00'
+custom:
+  Breaking: 'No'
+  Ticket: SK-3720
+  Migration: ''
