@@ -1,16 +1,16 @@
 import { type MessageInitShape } from '@bufbuild/protobuf';
 import GrpcConnect from './connect';
 import CoreClient from './core';
-import { AuthorizationDetailsSchema, CreateConnectedAccount, CreateConnectedAccountResponse, DeleteConnectedAccountResponse, GetConnectedAccountByIdentifierResponse, GetMagicLinkForConnectedAccountResponse, ListConnectedAccountsResponse, UpdateConnectedAccount, UpdateConnectedAccountResponse, VerifyConnectedAccountUserResponse } from './pkg/grpc/scalekit/v1/connected_accounts/connected_accounts_pb';
+import { AuthorizationDetailsSchema, CreateConnectedAccount, CreateConnectedAccountResponse, DeleteConnectedAccountResponse, GetConnectedAccountByIdentifierResponse, GetMagicLinkForConnectedAccountResponse, ListConnectedAccountsResponse, SearchConnectedAccountsResponse, UpdateConnectedAccount, UpdateConnectedAccountResponse, VerifyConnectedAccountUserResponse } from './pkg/grpc/scalekit/v1/connected_accounts/connected_accounts_pb';
 /**
  * Client for managing connected accounts for third-party integrations.
  *
  * This mirrors the Python SDK `ConnectedAccountsClient` and exposes a typed,
  * ergonomic API around the `ConnectedAccountService` to:
- * - list connected accounts
+ * - list and search connected accounts
  * - create/update/delete connected accounts
  * - generate magic links for authorization
- * - fetch full authentication details for a connected account
+ * - fetch a connected account with or without its authentication details
  */
 export default class ConnectedAccountsClient {
     private readonly grpcConnect;
@@ -45,6 +45,56 @@ export default class ConnectedAccountsClient {
         connectionNames?: string[];
         isOrgWideCredential?: boolean;
     }): Promise<ListConnectedAccountsResponse>;
+    /**
+     * Searches connected accounts in the environment by text, newest first.
+     *
+     * `query` matches, ignoring case, anywhere in the account's identifier, its
+     * provider, its connection name or the provider's display name. A whole
+     * connected account ID (`ca_...`) matches only that account. Results never
+     * include credentials. A search that matches nothing resolves with an empty
+     * `connectedAccounts` list and `totalSize` 0; it does not throw.
+     *
+     * Pagination: pass `nextPageToken` from the previous response as `pageToken`
+     * to get the next page.
+     *
+     * @param params Search parameters.
+     * @param params.query Text to search for. Required. The server accepts 3 to
+     *   200 characters and sends it as given (no trimming).
+     * @param params.pageSize Results per page. At most 30; leave it out, or pass
+     *   0, for the server default of 10.
+     * @param params.pageToken `nextPageToken` (or `prevPageToken`) from a previous
+     *   response with the same `query`.
+     * @param params.connectionId Only return accounts of this connection
+     *   (`conn_...`).
+     * @returns The matching accounts (`connectedAccounts`), `totalSize`, and the
+     *   `nextPageToken` / `prevPageToken` page tokens (empty when there is no such
+     *   page).
+     * @throws {ScalekitValidationError} If `query` is missing or empty. No request
+     *   is sent.
+     * @throws {ScalekitBadRequestException} If the server rejects the arguments,
+     *   for example a `query` shorter than 3 or longer than 200 characters, a
+     *   `pageSize` over 30, a malformed `connectionId` or a `pageToken` it did not
+     *   issue.
+     * @throws {ScalekitServerException} If a network or server error occurs.
+     *
+     * @example
+     * ```ts
+     * const { connectedAccounts, nextPageToken } =
+     *   await scalekit.connectedAccounts.searchConnectedAccounts({
+     *     query: 'jane@acme.com',
+     *     pageSize: 20,
+     *   });
+     * for (const account of connectedAccounts) {
+     *   console.log(account.id, account.connector, account.identifier);
+     * }
+     * ```
+     */
+    searchConnectedAccounts(params: {
+        query: string;
+        pageSize?: number;
+        pageToken?: string;
+        connectionId?: string;
+    }): Promise<SearchConnectedAccountsResponse>;
     /**
      * Creates a new connected account.
      *
@@ -161,6 +211,59 @@ export default class ConnectedAccountsClient {
      * @throws {ScalekitNotFoundException} If no matching connected account is found.
      */
     getConnectedAccountByIdentifier(params: {
+        connector?: string;
+        identifier?: string;
+        organizationId?: string;
+        userId?: string;
+        connectedAccountId?: string;
+    }): Promise<GetConnectedAccountByIdentifierResponse>;
+    /**
+     * Gets a connected account without its credentials.
+     *
+     * Takes the same parameters as {@link getConnectedAccountByIdentifier} and
+     * finds the account the same way, but the returned `connectedAccount` never
+     * has `authorizationDetails` (no tokens or secrets); `apiConfig` and the other
+     * fields are included. Use it to show or check an account's status where the
+     * credentials are not needed. It needs only read access to connected accounts.
+     *
+     * The account is found by `connectedAccountId` when given (the other fields
+     * are then ignored). Otherwise `connector` is required, together with
+     * `identifier`, or with `organizationId` (optionally plus `userId`). The SDK
+     * does not check this; the server rejects other combinations.
+     *
+     * Side effects: like {@link getConnectedAccountByIdentifier}, for an `ACTIVE`
+     * account the server refreshes an expired access token and updates
+     * `lastUsedAt`.
+     *
+     * @param params Lookup parameters.
+     * @param params.connector Connection name (key). Required unless
+     *   `connectedAccountId` is given.
+     * @param params.identifier Your application's identifier for the end user.
+     * @param params.organizationId Organization the account belongs to; used when
+     *   `identifier` is not given.
+     * @param params.userId Scalekit user the account belongs to; only together
+     *   with `organizationId`.
+     * @param params.connectedAccountId Connected account ID (`ca_...`).
+     * @returns `{ connectedAccount }`, without `authorizationDetails`.
+     * @throws {ScalekitBadRequestException} If the combination of parameters is
+     *   not enough to find an account, or a value is malformed.
+     * @throws {ScalekitNotFoundException} If no matching connector or connected
+     *   account is found.
+     * @throws {ScalekitServerException} If a network or server error occurs.
+     *
+     * @example
+     * ```ts
+     * import { ConnectorStatus } from '@scalekit-sdk/node';
+     *
+     * const { connectedAccount } =
+     *   await scalekit.connectedAccounts.getConnectedAccountDetailsByIdentifier({
+     *     connector: 'gmail',
+     *     identifier: 'user_123',
+     *   });
+     * console.log(connectedAccount?.status === ConnectorStatus.ACTIVE);
+     * ```
+     */
+    getConnectedAccountDetailsByIdentifier(params: {
         connector?: string;
         identifier?: string;
         organizationId?: string;

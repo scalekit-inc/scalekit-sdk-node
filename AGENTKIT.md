@@ -150,6 +150,7 @@ await scalekitClient.tools.executeTool({
 <dl><dd>
 
 - `listConnectedAccounts(options?)`
+- `searchConnectedAccounts(params)` — text search across the environment's connected accounts (`query` required); no credentials in the results.
 - `createConnectedAccount(params)`
 - `getOrCreateConnectedAccount(params)`
 - `updateConnectedAccount(params)`
@@ -157,6 +158,7 @@ await scalekitClient.tools.executeTool({
 - `getMagicLinkForConnectedAccount(params)`
 - `verifyConnectedAccountUser(params)`
 - `getConnectedAccountByIdentifier(params)` — returns auth details for an account (sensitive).
+- `getConnectedAccountDetailsByIdentifier(params)` — same lookup, without auth details (`authorizationDetails` is never returned).
 
 Each method wraps the gRPC `ConnectedAccountService`; see JSDoc in the source file for parameter shapes.
 
@@ -183,6 +185,7 @@ Each method wraps the gRPC `ConnectedAccountService`; see JSDoc in the source fi
 - `getAuthorizationLink` — magic link for connect / re-auth.
 - `verifyConnectedAccountUser` — completes OAuth user verification.
 - `listConnectedAccounts`, `deleteConnectedAccount`, `getConnectedAccount`
+- `searchConnectedAccounts`, `getConnectedAccountDetails` — search accounts by text, and read one account without its credentials; see [`REFERENCE.md`](REFERENCE.md#actions).
 - `createConnectedAccount`, `getOrCreateConnectedAccount`, `updateConnectedAccount` — `authorizationDetails` is a plain object (`details: { case: 'oauthToken' | 'staticAuth' | ..., value }`). To import an OAuth token obtained outside Scalekit:
 
   ```ts

@@ -1,0 +1,20 @@
+kind: added
+body: |
+  `scalekit.actions.getConnectedAccountDetails(params)` returns a connected account without its credentials: `authorizationDetails` is never set, while `status`, `apiConfig` and the other fields are. It takes the same lookup parameters as `scalekit.actions.getConnectedAccount` (`connectedAccountId`, or `connectionName` with `identifier` or `organizationId`) and is also on `scalekit.connectedAccounts.getConnectedAccountDetailsByIdentifier(params)`. Use it where you need an account's status but not its tokens. [Reference](https://github.com/scalekit-inc/scalekit-sdk-node/blob/v2.25.0/REFERENCE.md#actions)
+
+  ```ts
+  import { ConnectorStatus } from '@scalekit-sdk/node';
+
+  const { connectedAccount } = await scalekit.actions.getConnectedAccountDetails({
+    connectionName: 'gmail',
+    identifier: 'user_123',
+  });
+  if (connectedAccount?.status !== ConnectorStatus.ACTIVE) {
+    // ask the user to reconnect
+  }
+  ```
+time: '2026-12-05T04:06:50.162089+00:00'
+custom:
+  Breaking: 'No'
+  Ticket: SK-3720
+  Migration: ''
