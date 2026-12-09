@@ -631,6 +631,7 @@ export default class ScalekitClient {
         ...(options?.audience && { audience: options.audience }),
       };
       let result;
+      const keysVerified = this.coreClient.keys;
       try {
         result = await jose.jwtVerify<T>(
           token,
@@ -656,7 +657,9 @@ export default class ScalekitClient {
           });
           throw failure;
         }
-        if (!refetched) {
+        // In cooldown, the keys may still have been replaced (by a fetch that
+        // finished during this verify): look again once if they were.
+        if (!refetched && this.coreClient.keys === keysVerified) {
           throw error;
         }
         result = await jose.jwtVerify<T>(

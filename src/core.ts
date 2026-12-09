@@ -16,6 +16,7 @@ declare module 'axios' {
   }
 }
 import os from 'os';
+import { performance } from 'perf_hooks';
 import QueryString from 'qs';
 import { GrantType } from './types/scalekit';
 import { TokenResponse } from './types/auth';
@@ -158,8 +159,9 @@ export default class CoreClient {
    * Each refresh replaces the array; it is never changed in place.
    */
   public keys: JWK[] = [];
-  // The array this client last put in (or adopted from) `keys`; null until
-  // the first load. A different array in `keys` was assigned from outside.
+  // The cached, non-empty key array this client last put in (or adopted from)
+  // `keys`; null while nothing usable is cached. A different non-empty array
+  // in `keys` was assigned from outside.
   private jwksSnapshot: JWK[] | null = null;
   // When `jwksSnapshot` was fetched (or adopted).
   private jwksLoadedAt = 0;
@@ -330,11 +332,13 @@ export default class CoreClient {
    * signature (another key type, a private key, missing fields) are left out.
    * Concurrent calls share one request.
    *
-   * If a refresh fails while keys from an earlier fetch are cached, those keys
-   * stay in use and the call resolves; the refresh is tried again at most once
-   * every 30 seconds. Assigning `keys` directly counts as a fresh fetch.
+   * If a refresh fails, or returns no usable key, while keys from an earlier
+   * fetch are cached, those keys stay in use and the call resolves; the
+   * refresh is tried again at most once every 30 seconds. A set with no usable
+   * key is never cached, so with nothing cached each call fetches again.
+   * Assigning a non-empty array to `keys` counts as a fresh fetch.
    *
-   * @returns {Promise<void>} Resolves once `keys` holds a usable set.
+   * @returns {Promise<void>} Resolves once the fetch, if one was due, is done.
    * @throws {AxiosError} If no keys are cached yet and the request fails.
    * @throws {ScalekitException} If no keys are cached yet and the response is
    * not a JWKS document.
@@ -344,7 +348,7 @@ export default class CoreClient {
    */
   async getJwks(): Promise<void> {
     this.adoptAssignedKeys();
-    const now = Date.now();
+    const now = performance.now();
     if (this.jwksSnapshot && now - this.jwksLoadedAt < JWKS_TTL_MS) {
       return;
     }
@@ -382,7 +386,7 @@ export default class CoreClient {
       await this.pendingJwks;
       return true;
     }
-    if (Date.now() - this.jwksAttemptAt < JWKS_COOLDOWN_MS) {
+    if (performance.now() - this.jwksAttemptAt < JWKS_COOLDOWN_MS) {
       return false;
     }
     await this.loadJwks();
@@ -394,13 +398,13 @@ export default class CoreClient {
   private adoptAssignedKeys(): void {
     if (this.keys !== this.jwksSnapshot && this.keys.length > 0) {
       this.jwksSnapshot = this.keys;
-      this.jwksLoadedAt = Date.now();
+      this.jwksLoadedAt = performance.now();
     }
   }
 
   private loadJwks(): Promise<void> {
     if (!this.pendingJwks) {
-      this.jwksAttemptAt = Date.now();
+      this.jwksAttemptAt = performance.now();
       this.pendingJwks = this.fetchJwks().finally(() => {
         this.pendingJwks = null;
       });
@@ -417,9 +421,22 @@ export default class CoreClient {
       );
     }
     const keys = entries.filter(isUsableSigningKey);
+    if (keys.length === 0) {
+      if (this.jwksSnapshot) {
+        // Never replace usable keys with none: an empty or unusable set is
+        // treated as a failed refresh, so the cached keys stay in use.
+        throw new ScalekitException(
+          'The JWKS response from the environment has no usable RS256 signing key'
+        );
+      }
+      // Nothing cached: as before, an empty set is not cached and the next
+      // call fetches again.
+      this.keys = keys;
+      return;
+    }
     this.keys = keys;
     this.jwksSnapshot = keys;
-    this.jwksLoadedAt = Date.now();
+    this.jwksLoadedAt = performance.now();
   }
 
   private sleep(ms: number): Promise<void> {

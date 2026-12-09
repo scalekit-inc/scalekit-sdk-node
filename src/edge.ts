@@ -302,7 +302,7 @@ export class ScalekitEdgeClient implements ScalekitAuthClient {
       }
 
       // Everything else (JWKSInvalid, JWKSMultipleMatchingKeys, JWKSTimeout, JOSENotSupported,
-      // JOSEAlgNotAllowed, JWEInvalid, JWEDecryptionFailed, JWKInvalid, raw network errors, etc.)
+      // JWEInvalid, JWEDecryptionFailed, JWKInvalid, raw network errors, etc.)
       // propagates as-is. These are infrastructure/config problems, not bad-token-shaped failures.
       throw err;
     }

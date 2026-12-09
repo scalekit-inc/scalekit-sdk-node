@@ -115,11 +115,13 @@ export default class CoreClient {
      * signature (another key type, a private key, missing fields) are left out.
      * Concurrent calls share one request.
      *
-     * If a refresh fails while keys from an earlier fetch are cached, those keys
-     * stay in use and the call resolves; the refresh is tried again at most once
-     * every 30 seconds. Assigning `keys` directly counts as a fresh fetch.
+     * If a refresh fails, or returns no usable key, while keys from an earlier
+     * fetch are cached, those keys stay in use and the call resolves; the
+     * refresh is tried again at most once every 30 seconds. A set with no usable
+     * key is never cached, so with nothing cached each call fetches again.
+     * Assigning a non-empty array to `keys` counts as a fresh fetch.
      *
-     * @returns {Promise<void>} Resolves once `keys` holds a usable set.
+     * @returns {Promise<void>} Resolves once the fetch, if one was due, is done.
      * @throws {AxiosError} If no keys are cached yet and the request fails.
      * @throws {ScalekitException} If no keys are cached yet and the response is
      * not a JWKS document.
