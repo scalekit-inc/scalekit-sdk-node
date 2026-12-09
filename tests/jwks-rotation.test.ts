@@ -208,6 +208,42 @@ describe('ScalekitClient signing-key cache', () => {
     expect(requests).toBe(1);
   });
 
+  it('lets other callers use expired keys while one caller refreshes them', async () => {
+    const client = newClient();
+    const token = await sign(k1);
+    await client.validateToken(token);
+    advance(TTL_MS);
+
+    let release!: () => void;
+    gate = new Promise<void>((resolve) => (release = resolve));
+    let starterDone = false;
+    const starter = client.validateToken(token).then((claims) => {
+      starterDone = true;
+      return claims;
+    });
+    try {
+      while (requests < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+
+      // The keys endpoint has not answered: these must not wait for it.
+      const others = Promise.all(
+        Array.from({ length: 10 }, () => client.validateToken(token))
+      );
+      const outcome = await Promise.race([
+        others.then(() => 'resolved'),
+        new Promise((resolve) => setTimeout(() => resolve('waited'), 1_000)),
+      ]);
+      expect(outcome).toBe('resolved');
+      expect(starterDone).toBe(false);
+      expect(requests).toBe(2);
+    } finally {
+      release();
+    }
+    await expect(starter).resolves.toBeDefined();
+    expect(requests).toBe(2);
+  });
+
   it('stops trusting a key once a refresh no longer lists it', async () => {
     const client = newClient();
     serve(k1.jwk, k2.jwk);

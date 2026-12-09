@@ -119,6 +119,8 @@ export default class CoreClient {
      * fetch are cached, those keys stay in use and the call resolves; the
      * refresh is tried again at most once every 30 seconds. A set with no usable
      * key is never cached, so with nothing cached each call fetches again.
+     * While a refresh of expired keys is in flight, other calls resolve at once
+     * and keep using the expired keys; only the call that started it waits.
      * Assigning a non-empty array to `keys` counts as a fresh fetch.
      *
      * @returns {Promise<void>} Resolves once the fetch, if one was due, is done.
