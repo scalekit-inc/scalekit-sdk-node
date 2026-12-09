@@ -41,10 +41,11 @@ async function makeKey(kid: string): Promise<KeyPair> {
   };
 }
 
-function sign(key: KeyPair, kid: string | undefined = key.kid) {
+// Pass null as kid to sign a token whose header has no kid.
+function sign(key: KeyPair, kid: string | null = key.kid) {
   const alg = 'RS256';
   return new jose.SignJWT({ sub: 'user_1' })
-    .setProtectedHeader(kid === undefined ? { alg } : { alg, kid })
+    .setProtectedHeader(kid === null ? { alg } : { alg, kid })
     .setIssuedAt()
     .setExpirationTime('1h')
     .sign(key.privateKey);
@@ -222,7 +223,13 @@ describe('ScalekitClient signing-key cache', () => {
       return claims;
     });
     try {
+      const deadline = Date.now() + 5_000;
       while (requests < 2) {
+        if (Date.now() > deadline) {
+          throw new Error(
+            `expected a refresh request, saw ${requests} requests`
+          );
+        }
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
 
@@ -468,12 +475,22 @@ describe('ScalekitClient signing-key cache', () => {
     await expect(client.validateToken(await sign(k1))).resolves.toBeDefined();
   });
 
-  it('validates a token without a key ID against a multi-key set', async () => {
+  it('validates a token without a key ID against a single-key set', async () => {
+    serve(k1.jwk);
+    const client = newClient();
+    const token = await sign(k1, null);
+    expect(jose.decodeProtectedHeader(token).kid).toBeUndefined();
+    await expect(client.validateToken(token)).resolves.toBeDefined();
+  });
+
+  it('rejects a token without a key ID when several keys could match', async () => {
     serve(k2.jwk, k1.jwk);
     const client = newClient();
-    await expect(
-      client.validateToken(await sign(k1, undefined))
-    ).resolves.toBeDefined();
+    const token = await sign(k1, null);
+    expect(jose.decodeProtectedHeader(token).kid).toBeUndefined();
+    await expect(client.validateToken(token)).rejects.toBeInstanceOf(
+      ScalekitValidateTokenFailureException
+    );
   });
 
   it('rejects algorithms other than RS256, even for an RSA key without alg', async () => {

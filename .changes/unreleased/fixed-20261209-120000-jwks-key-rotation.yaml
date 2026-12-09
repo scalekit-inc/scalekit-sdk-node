@@ -1,6 +1,6 @@
 kind: fixed
 body: |
-  `scalekit.validateToken`, `scalekit.validateAccessToken` and `scalekit.getIdpInitiatedLoginClaims` now pick up a rotated signing key without an app restart, and stop accepting a key the environment no longer publishes at the next successful refresh. Keys are cached for 10 minutes and refetched once (at most every 30 seconds) for an unknown key ID; unusable keys are skipped, and while the keys endpoint is unreachable the cached keys stay in use. A still-unknown key is rejected with `ScalekitValidateTokenFailureException` as before; `ScalekitClient` and `ScalekitEdgeClient` now accept only RS256 signatures (the edge client rejects others with a 401 `ScalekitEdgeError`).
+  `scalekit.validateToken`, `scalekit.validateAccessToken` and `scalekit.getIdpInitiatedLoginClaims` now pick up a rotated signing key without an app restart, and stop accepting a key the environment no longer publishes at the next successful refresh. Keys are cached for 10 minutes and refetched once (at most every 30 seconds) for an unknown key ID; unusable keys are skipped, and while the keys endpoint is unreachable the cached keys stay in use. For a still-unknown key, `validateAccessToken` returns `false` and the other two methods throw `ScalekitValidateTokenFailureException`, as before; `ScalekitClient` and `ScalekitEdgeClient` now accept only RS256 signatures (the edge client rejects others with a 401 `ScalekitEdgeError`).
 time: '2026-12-09T12:00:00.000000+00:00'
 custom:
   Breaking: 'No'

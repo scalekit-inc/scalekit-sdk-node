@@ -613,9 +613,11 @@ export default class ScalekitClient {
    * @throws {ScalekitValidateTokenFailureException} If token is invalid or missing required scopes,
    * or is signed with a key the environment does not list
    * @throws {AxiosError} If the signing keys have never been fetched and fetching them fails
+   * @throws {ScalekitException} If the signing keys have never been fetched and the keys
+   * endpoint answers without a `keys` array
    * @example
    * const claims = await scalekit.validateToken<JWTPayload>(accessToken, {
-   *   audience: 'https://api.example.com',
+   *   audience: ['https://api.example.com'],
    * });
    */
   async validateToken<T>(
