@@ -54,6 +54,7 @@ import { AuthenticationOptions, AuthenticationResponse, AuthorizationUrlOptions,
 export default class ScalekitClient {
     private readonly coreClient;
     private readonly grpcConnect;
+    private localJwks?;
     readonly organization: OrganizationClient;
     readonly connection: ConnectionClient;
     readonly domain: DomainClient;
@@ -365,12 +366,26 @@ export default class ScalekitClient {
      * Validates a token and returns the claims as json payload if valid.
      * Supports issuer, audience, and scope validation.
      *
+     * The signature must be RS256 and made with one of the environment's
+     * signing keys. Keys are cached for 10 minutes; a token signed with a key
+     * that is not in the cached set (for example, right after a signing-key
+     * rotation) makes the SDK refetch the keys once, at most once every 30
+     * seconds, before the token is rejected. If a scheduled refresh fails, the
+     * keys fetched earlier stay in use until a refresh succeeds.
+     *
      * @param {string} token The token to be validated
      * @param {TokenValidationOptions} options Optional validation options for issuer, audience, and scopes
      * @return {Promise<T>} Returns the token payload if valid
-     * @throws {ScalekitValidateTokenFailureException} If token is invalid or missing required scopes
+     * @throws {ScalekitValidateTokenFailureException} If token is invalid or missing required scopes,
+     * or is signed with a key the environment does not list
+     * @throws {AxiosError} If the signing keys have never been fetched and fetching them fails
+     * @example
+     * const claims = await scalekit.validateToken<JWTPayload>(accessToken, {
+     *   audience: 'https://api.example.com',
+     * });
      */
     validateToken<T>(token: string, options?: TokenValidationOptions): Promise<T>;
+    private signingKeys;
     /**
      * Verify that the token contains the required scopes
      *

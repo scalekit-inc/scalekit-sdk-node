@@ -125,8 +125,47 @@ export interface JWK {
   priv?: string;
 }
 
+// How long a fetched JWKS is used before it is refetched.
+const JWKS_TTL_MS = 10 * 60_000;
+// Minimum time between JWKS fetches that are not due to the TTL: refetches
+// for an unknown key ID, and retries after a failed refresh.
+const JWKS_COOLDOWN_MS = 30_000;
+
+// A JWKS entry the SDK can verify an RS256 signature with. Anything else (other
+// key types, private keys, keys for another algorithm or use, missing fields,
+// non-object entries) is skipped rather than failing the whole set.
+function isUsableSigningKey(entry: unknown): entry is JWK {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    return false;
+  }
+  const key = entry as Record<string, unknown>;
+  return (
+    key.kty === 'RSA' &&
+    typeof key.n === 'string' &&
+    key.n.length > 0 &&
+    typeof key.e === 'string' &&
+    key.e.length > 0 &&
+    key.d === undefined &&
+    (key.use === undefined || key.use === 'sig') &&
+    (key.alg === undefined || key.alg === 'RS256') &&
+    (key.kid === undefined || typeof key.kid === 'string')
+  );
+}
+
 export default class CoreClient {
+  /**
+   * The environment's signing keys, as last loaded by {@link CoreClient.getJwks}.
+   * Each refresh replaces the array; it is never changed in place.
+   */
   public keys: JWK[] = [];
+  // The array this client last put in (or adopted from) `keys`; null until
+  // the first load. A different array in `keys` was assigned from outside.
+  private jwksSnapshot: JWK[] | null = null;
+  // When `jwksSnapshot` was fetched (or adopted).
+  private jwksLoadedAt = 0;
+  // When the last fetch started, successful or not.
+  private jwksAttemptAt = Number.NEGATIVE_INFINITY;
+  private pendingJwks: Promise<void> | null = null;
   public accessToken: string | null = null;
   private pendingAuthentication: Promise<void> | null = null;
   public axios: Axios;
@@ -282,17 +321,105 @@ export default class CoreClient {
   }
 
   /**
-   * Get the JWKS from the server and store it in the client instance
-   * @returns {Promise<void>} Returns nothing
+   * Loads the environment's signing keys (JWKS) into {@link CoreClient.keys}.
+   *
+   * Keys are cached for 10 minutes. A call within that time returns without a
+   * network request; the first call after it refetches the set, and the
+   * fetched set replaces `keys`, so a key the environment no longer lists
+   * stops being trusted. Entries the SDK cannot use to verify an RS256
+   * signature (another key type, a private key, missing fields) are left out.
+   * Concurrent calls share one request.
+   *
+   * If a refresh fails while keys from an earlier fetch are cached, those keys
+   * stay in use and the call resolves; the refresh is tried again at most once
+   * every 30 seconds. Assigning `keys` directly counts as a fresh fetch.
+   *
+   * @returns {Promise<void>} Resolves once `keys` holds a usable set.
+   * @throws {AxiosError} If no keys are cached yet and the request fails.
+   * @throws {ScalekitException} If no keys are cached yet and the response is
+   * not a JWKS document.
+   * @example
+   * await coreClient.getJwks();
+   * console.log(coreClient.keys.map((key) => key.kid));
    */
   async getJwks(): Promise<void> {
-    if (this.keys.length) {
-      return Promise.resolve();
+    this.adoptAssignedKeys();
+    const now = Date.now();
+    if (this.jwksSnapshot && now - this.jwksLoadedAt < JWKS_TTL_MS) {
+      return;
     }
-    const {
-      data: { keys },
-    } = await this.axios.get<{ keys: JWK[] }>(jwksEndpoint);
+    if (!this.jwksSnapshot) {
+      // Nothing cached: a failure must reach the caller, as it always has.
+      await this.loadJwks();
+      return;
+    }
+    // Stale set: refresh it, but keep validating with it if the refresh fails.
+    if (!this.pendingJwks && now - this.jwksAttemptAt < JWKS_COOLDOWN_MS) {
+      return;
+    }
+    try {
+      await this.loadJwks();
+    } catch {
+      // Serving the stale set is safe: it is never worse than before this
+      // refresh, and revoked keys are dropped on the next successful fetch.
+    }
+  }
+
+  /**
+   * Refetches the signing keys because a token named a key that is not in the
+   * cached set. Joins a fetch already in flight. Returns `false`, without a
+   * request, if a fetch started less than 30 seconds ago, so tokens with
+   * random key IDs cannot flood the keys endpoint.
+   *
+   * @returns {Promise<boolean>} `true` if `keys` was (re)loaded and the lookup
+   * is worth repeating.
+   * @throws {AxiosError | ScalekitException} If the refetch fails.
+   * @internal
+   */
+  async refetchJwksForUnknownKey(): Promise<boolean> {
+    this.adoptAssignedKeys();
+    if (this.pendingJwks) {
+      await this.pendingJwks;
+      return true;
+    }
+    if (Date.now() - this.jwksAttemptAt < JWKS_COOLDOWN_MS) {
+      return false;
+    }
+    await this.loadJwks();
+    return true;
+  }
+
+  // Keys assigned to `keys` from outside (for example, preloaded keys) count
+  // as a fetch made at the moment they are first seen.
+  private adoptAssignedKeys(): void {
+    if (this.keys !== this.jwksSnapshot && this.keys.length > 0) {
+      this.jwksSnapshot = this.keys;
+      this.jwksLoadedAt = Date.now();
+    }
+  }
+
+  private loadJwks(): Promise<void> {
+    if (!this.pendingJwks) {
+      this.jwksAttemptAt = Date.now();
+      this.pendingJwks = this.fetchJwks().finally(() => {
+        this.pendingJwks = null;
+      });
+    }
+    return this.pendingJwks;
+  }
+
+  private async fetchJwks(): Promise<void> {
+    const { data } = await this.axios.get<unknown>(jwksEndpoint);
+    const entries = (data as { keys?: unknown } | null)?.keys;
+    if (!Array.isArray(entries)) {
+      throw new ScalekitException(
+        'The JWKS response from the environment is malformed: it has no "keys" array'
+      );
+    }
+    const keys = entries.filter(isUsableSigningKey);
     this.keys = keys;
+    this.jwksSnapshot = keys;
+    this.jwksLoadedAt = Date.now();
   }
 
   private sleep(ms: number): Promise<void> {

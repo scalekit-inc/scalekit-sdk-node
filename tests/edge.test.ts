@@ -426,6 +426,55 @@ describe('ScalekitEdgeClient.validateToken', () => {
     expect(createRemoteJWKSetSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('caches keys for 10 minutes with a 30 second unknown-key cooldown', async () => {
+    const createRemoteJWKSetSpy = jestGlobal.spyOn(jose, 'createRemoteJWKSet');
+    jestGlobal.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ keys: [publicJwk] }),
+    } as Response);
+
+    await client.validateToken(await signTestToken({ sub: 'user_1' }));
+
+    expect(createRemoteJWKSetSpy).toHaveBeenCalledWith(
+      expect.any(URL),
+      expect.objectContaining({
+        cacheMaxAge: 600_000,
+        cooldownDuration: 30_000,
+      })
+    );
+  });
+
+  it('rejects tokens signed with an algorithm other than RS256', async () => {
+    // An RSA key published without `alg`, so only the RS256 allowlist stops RS384.
+    const pair = await jose.generateKeyPair('RS256', { extractable: true });
+    const { alg: _alg, ...noAlg } = {
+      ...(await jose.exportJWK(pair.publicKey)),
+      kid: 'test-key-1',
+      alg: undefined,
+    };
+    jestGlobal.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ keys: [noAlg] }),
+    } as Response);
+    const rs384 = await jose.importJWK(
+      await jose.exportJWK(pair.privateKey),
+      'RS384'
+    );
+    const token = await new jose.SignJWT({ sub: 'user_1' })
+      .setProtectedHeader({ alg: 'RS384', kid: 'test-key-1' })
+      .setExpirationTime('1h')
+      .sign(rs384);
+
+    const error = await client.validateToken(token).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ScalekitEdgeError);
+    expect((error as ScalekitEdgeError).statusCode).toBe(401);
+    expect((error as Error).message).toMatch(/alg/i);
+  });
+
   it('wraps token verification errors in ScalekitEdgeError', async () => {
     jestGlobal.spyOn(global, 'fetch').mockResolvedValue({
       ok: true,

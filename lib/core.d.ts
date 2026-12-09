@@ -60,7 +60,15 @@ export default class CoreClient {
     readonly timeoutMs: number;
     readonly pingIntervalMs: number;
     readonly pingTimeoutMs: number;
+    /**
+     * The environment's signing keys, as last loaded by {@link CoreClient.getJwks}.
+     * Each refresh replaces the array; it is never changed in place.
+     */
     keys: JWK[];
+    private jwksSnapshot;
+    private jwksLoadedAt;
+    private jwksAttemptAt;
+    private pendingJwks;
     accessToken: string | null;
     private pendingAuthentication;
     axios: Axios;
@@ -98,10 +106,43 @@ export default class CoreClient {
      */
     refreshAccessToken(rejectedToken: string | null): Promise<void>;
     /**
-     * Get the JWKS from the server and store it in the client instance
-     * @returns {Promise<void>} Returns nothing
+     * Loads the environment's signing keys (JWKS) into {@link CoreClient.keys}.
+     *
+     * Keys are cached for 10 minutes. A call within that time returns without a
+     * network request; the first call after it refetches the set, and the
+     * fetched set replaces `keys`, so a key the environment no longer lists
+     * stops being trusted. Entries the SDK cannot use to verify an RS256
+     * signature (another key type, a private key, missing fields) are left out.
+     * Concurrent calls share one request.
+     *
+     * If a refresh fails while keys from an earlier fetch are cached, those keys
+     * stay in use and the call resolves; the refresh is tried again at most once
+     * every 30 seconds. Assigning `keys` directly counts as a fresh fetch.
+     *
+     * @returns {Promise<void>} Resolves once `keys` holds a usable set.
+     * @throws {AxiosError} If no keys are cached yet and the request fails.
+     * @throws {ScalekitException} If no keys are cached yet and the response is
+     * not a JWKS document.
+     * @example
+     * await coreClient.getJwks();
+     * console.log(coreClient.keys.map((key) => key.kid));
      */
     getJwks(): Promise<void>;
+    /**
+     * Refetches the signing keys because a token named a key that is not in the
+     * cached set. Joins a fetch already in flight. Returns `false`, without a
+     * request, if a fetch started less than 30 seconds ago, so tokens with
+     * random key IDs cannot flood the keys endpoint.
+     *
+     * @returns {Promise<boolean>} `true` if `keys` was (re)loaded and the lookup
+     * is worth repeating.
+     * @throws {AxiosError | ScalekitException} If the refetch fails.
+     * @internal
+     */
+    refetchJwksForUnknownKey(): Promise<boolean>;
+    private adoptAssignedKeys;
+    private loadJwks;
+    private fetchJwks;
     private sleep;
     /**
      * Execute a function with error handling and retry logic.

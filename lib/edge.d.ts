@@ -34,6 +34,24 @@ export declare class ScalekitEdgeClient implements ScalekitAuthClient {
     private postToken;
     authenticateWithCode(code: string, redirectUri: string, options?: AuthenticationOptions): Promise<AuthenticationResponse>;
     refreshAccessToken(refreshToken: string): Promise<RefreshTokenResponse>;
+    /**
+     * Validates an RS256 token against the environment's signing keys and
+     * returns its claims.
+     *
+     * Keys are cached for 10 minutes; a token signed with a key that is not in
+     * the cached set makes the client refetch the keys, at most once every 30
+     * seconds, before the token is rejected. Unlike `ScalekitClient`, if a
+     * refresh of expired cached keys fails, this call rejects with the fetch
+     * error (for example `ERR_JWKS_TIMEOUT`) instead of using the old keys.
+     *
+     * @param {string} token The token to validate.
+     * @param {TokenValidationOptions} options Optional issuer, audience and scope checks.
+     * @returns {Promise<T>} The token's claims.
+     * @throws {ScalekitEdgeError} With status 401 if the token is invalid, expired,
+     * lacks a required scope or is signed with a key the environment does not list.
+     * @example
+     * const claims = await edgeClient.validateToken<JWTPayload>(accessToken);
+     */
     validateToken<T>(token: string, options?: TokenValidationOptions): Promise<T>;
     getIdpInitiatedLoginClaims(idpInitiatedLoginToken: string, options?: TokenValidationOptions): Promise<IdpInitiatedLoginClaims>;
 }
