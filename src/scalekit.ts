@@ -82,6 +82,12 @@ const logoutEndpoint = 'oidc/logout';
 export default class ScalekitClient {
   private readonly coreClient: CoreClient;
   private readonly grpcConnect: GrpcConnect;
+  // Verifier built from the key array it was made for; rebuilt when the
+  // signing keys are refreshed. Caches imported keys between validations.
+  private localJwks?: {
+    keys: CoreClient['keys'];
+    verifier: ReturnType<typeof jose.createLocalJWKSet>;
+  };
   readonly organization: OrganizationClient;
   readonly connection: ConnectionClient;
   readonly domain: DomainClient;
@@ -594,34 +600,97 @@ export default class ScalekitClient {
    * Validates a token and returns the claims as json payload if valid.
    * Supports issuer, audience, and scope validation.
    *
+   * The signature must be RS256 and made with one of the environment's
+   * signing keys. Keys are cached for 10 minutes; a token signed with a key
+   * that is not in the cached set (for example, right after a signing-key
+   * rotation) makes the SDK refetch the keys once, at most once every 30
+   * seconds, before the token is rejected. If a scheduled refresh fails, the
+   * keys fetched earlier stay in use until a refresh succeeds.
+   *
    * @param {string} token The token to be validated
    * @param {TokenValidationOptions} options Optional validation options for issuer, audience, and scopes
    * @return {Promise<T>} Returns the token payload if valid
-   * @throws {ScalekitValidateTokenFailureException} If token is invalid or missing required scopes
+   * @throws {ScalekitValidateTokenFailureException} If token is invalid or missing required scopes,
+   * or is signed with a key the environment does not list
+   * @throws {AxiosError} If the signing keys have never been fetched and fetching them fails
+   * @throws {ScalekitException} If the signing keys have never been fetched and the keys
+   * endpoint answers without a `keys` array
+   * @example
+   * const claims = await scalekit.validateToken<JWTPayload>(accessToken, {
+   *   audience: ['https://api.example.com'],
+   * });
    */
   async validateToken<T>(
     token: string,
     options?: TokenValidationOptions
   ): Promise<T> {
     await this.coreClient.getJwks();
-    const jwks = jose.createLocalJWKSet({
-      keys: this.coreClient.keys,
-    });
     try {
       const issuer = normalizeIssuer(options?.issuer);
-      const { payload } = await jose.jwtVerify<T>(token, jwks, {
+      const verifyOptions = {
+        algorithms: ['RS256'],
         ...(issuer && { issuer }),
         ...(options?.audience && { audience: options.audience }),
-      });
+      };
+      let result;
+      const keysVerified = this.coreClient.keys;
+      try {
+        result = await jose.jwtVerify<T>(
+          token,
+          this.signingKeys(),
+          verifyOptions
+        );
+      } catch (error) {
+        if (!(error instanceof jose.errors.JWKSNoMatchingKey)) {
+          throw error;
+        }
+        let refetched: boolean;
+        try {
+          refetched = await this.coreClient.refetchJwksForUnknownKey();
+        } catch (fetchError) {
+          // The token names a key we could not look up: reject it as an
+          // unknown key, keeping why the lookup failed.
+          const failure = new ScalekitValidateTokenFailureException(error);
+          Object.defineProperty(failure, 'cause', {
+            value: fetchError,
+            enumerable: false,
+            writable: true,
+            configurable: true,
+          });
+          throw failure;
+        }
+        // In cooldown, the keys may still have been replaced (by a fetch that
+        // finished during this verify): look again once if they were.
+        if (!refetched && this.coreClient.keys === keysVerified) {
+          throw error;
+        }
+        result = await jose.jwtVerify<T>(
+          token,
+          this.signingKeys(),
+          verifyOptions
+        );
+      }
 
       if (options?.requiredScopes && options.requiredScopes.length > 0) {
         this.verifyScopes(token, options.requiredScopes);
       }
 
-      return payload;
+      return result.payload;
     } catch (error) {
+      if (error instanceof ScalekitValidateTokenFailureException) {
+        throw error;
+      }
       throw new ScalekitValidateTokenFailureException(error);
     }
+  }
+
+  // The verifier for the current signing keys, rebuilt only when they change.
+  private signingKeys(): ReturnType<typeof jose.createLocalJWKSet> {
+    const keys = this.coreClient.keys;
+    if (this.localJwks?.keys !== keys) {
+      this.localJwks = { keys, verifier: jose.createLocalJWKSet({ keys }) };
+    }
+    return this.localJwks.verifier;
   }
 
   /**
