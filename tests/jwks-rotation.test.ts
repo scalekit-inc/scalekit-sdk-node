@@ -287,6 +287,8 @@ describe('ScalekitClient signing-key cache', () => {
       { ...k2.jwk, kid: 'rs512', alg: 'RS512' },
       { ...k2.jwk, kid: 'enc', use: 'enc' },
       { kty: 'UNKNOWN', kid: 'weird' },
+      { ...k2.jwk, kid: undefined },
+      { ...k2.jwk, kid: '' },
       'not-a-key',
       null,
       k1.jwk

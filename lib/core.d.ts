@@ -112,7 +112,8 @@ export default class CoreClient {
      * network request; the first call after it refetches the set, and the
      * fetched set replaces `keys`, so a key the environment no longer lists
      * stops being trusted. Entries the SDK cannot use to verify an RS256
-     * signature (another key type, a private key, missing fields) are left out.
+     * signature (another key type, a private key, missing fields such as `kid`)
+     * are left out.
      * Concurrent calls share one request.
      *
      * If a refresh fails, or returns no usable key, while keys from an earlier

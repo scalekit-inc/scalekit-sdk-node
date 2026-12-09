@@ -133,8 +133,9 @@ const JWKS_TTL_MS = 10 * 60_000;
 const JWKS_COOLDOWN_MS = 30_000;
 
 // A JWKS entry the SDK can verify an RS256 signature with. Anything else (other
-// key types, private keys, keys for another algorithm or use, missing fields,
-// non-object entries) is skipped rather than failing the whole set.
+// key types, private keys, keys for another algorithm or use, missing fields
+// including `kid`, non-object entries) is skipped rather than failing the
+// whole set.
 function isUsableSigningKey(entry: unknown): entry is JWK {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     return false;
@@ -149,7 +150,8 @@ function isUsableSigningKey(entry: unknown): entry is JWK {
     key.d === undefined &&
     (key.use === undefined || key.use === 'sig') &&
     (key.alg === undefined || key.alg === 'RS256') &&
-    (key.kid === undefined || typeof key.kid === 'string')
+    typeof key.kid === 'string' &&
+    key.kid.length > 0
   );
 }
 
@@ -329,7 +331,8 @@ export default class CoreClient {
    * network request; the first call after it refetches the set, and the
    * fetched set replaces `keys`, so a key the environment no longer lists
    * stops being trusted. Entries the SDK cannot use to verify an RS256
-   * signature (another key type, a private key, missing fields) are left out.
+   * signature (another key type, a private key, missing fields such as `kid`)
+   * are left out.
    * Concurrent calls share one request.
    *
    * If a refresh fails, or returns no usable key, while keys from an earlier
